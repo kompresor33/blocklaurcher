@@ -202,8 +202,8 @@ def browse_mods():
     header.pack(fill="x")
     tk.Label(header, text=f"Mody dla Minecraft {game}", bg="#121829", fg="white",
              font=("Segoe UI", 18, "bold")).pack(side="left", padx=14, pady=10)
-    tk.Button(header, text="✕ Zamknij", command=top.destroy, bg="#c0392b", fg="white",
-              relief="flat", font=("Segoe UI", 12, "bold")).pack(side="right", padx=14)
+    round_button(header, "✕ Zamknij", "#c0392b", top.destroy, 130).pack(
+        side="right", padx=14)
     phrase = tk.Entry(top, font=("Segoe UI", 15), bg=PANEL, fg=TEXT,
                       insertbackground=TEXT, relief="flat")
     phrase.pack(fill="x", padx=14, pady=12, ipady=6)
@@ -248,11 +248,28 @@ def browse_mods():
             ("Szukaj", "#2f7fd1", lambda: run(find)),
             ("Pobierz zaznaczony", GREEN, lambda: run(install)),
             ("Dodaj z pliku", "#8b6cf0", add_mods)):
-        tk.Button(buttons, text=caption, command=command, bg=color, fg="white",
-                  activebackground=color, activeforeground="white", relief="flat",
-                  font=("Segoe UI", 13, "bold"), padx=14, pady=6).pack(
+        width = 210 if caption.startswith("Pobierz") else 160
+        round_button(buttons, caption, color, command, width).pack(
             side="left", padx=(14, 0), pady=12)
     run(find)  # na start najpopularniejsze mody
+
+
+def rounded(cv, x1, y1, x2, y2, r, color, **extra):
+    """Prostokąt z zaokrąglonymi rogami."""
+    points = [x1+r, y1, x1+r, y1, x2-r, y1, x2-r, y1, x2, y1, x2, y1+r, x2, y1+r,
+              x2, y2-r, x2, y2-r, x2, y2, x2-r, y2, x2-r, y2, x1+r, y2, x1+r, y2,
+              x1, y2, x1, y2-r, x1, y2-r, x1, y1+r, x1, y1+r, x1, y1]
+    return cv.create_polygon(points, smooth=True, fill=color, outline="", **extra)
+
+
+def round_button(parent, caption, color, command, width):
+    button = tk.Canvas(parent, width=width, height=40, bg=parent["bg"],
+                       highlightthickness=0, cursor="hand2")
+    rounded(button, 0, 0, width, 40, 18, color)
+    button.create_text(width / 2, 20, text=caption, fill="white",
+                       font=("Segoe UI", 12, "bold"))
+    button.bind("<Button-1>", lambda e: command())
+    return button
 
 
 def create():
@@ -349,19 +366,28 @@ for x, caption, tag, action in (
         (550, "Usuń", "delete", delete_profile),
         (640, "Dodaj mod", "add", browse_mods),
         (760, "Folder modów", "folder", lambda: os.startfile(mods_folder()))):
+    half = {"new": 28, "rename": 50, "delete": 28, "add": 46, "folder": 62}[tag]
+    rounded(canvas, x - half, 12, x + half, 44, 16,
+            "#c0392b" if tag == "delete" else "#2b3656", tags=tag)
     text(x, 28, caption, tags=tag)
     clickable(tag, action)
-canvas.create_window(880, 28, window=tk.Checkbutton(window, text="Fabric", variable=fabric))
+rounded(canvas, 834, 12, 926, 44, 16, "#2b3656")
+canvas.create_window(880, 28, window=tk.Checkbutton(
+    window, text="Fabric", variable=fabric, bg="#2b3656", fg="white",
+    selectcolor="#121829", activebackground="#2b3656", activeforeground="white",
+    highlightthickness=0))
 
 # Przycisk GRAJ, wersja i RAM
-box(250, 454, 550, 534, PURPLE, tags="play")
-for x in range(250, 550, 20):
-    box(x, 450, x + 20, 460 + rng.choice((0, 4, 8)), "white", tags="play")
+rounded(canvas, 250, 450, 544, 534, 30, PURPLE, tags="play")
+rounded(canvas, 266, 455, 528, 465, 5, "#b9a6ff", tags="play")  # połysk
 text(400, 496, "GRAJ", 28, tags="play")
 clickable("play", create)
-box(550, 454, 730, 534, "#1b2238")
+rounded(canvas, 552, 450, 730, 534, 30, "#1b2238")
+rounded(canvas, 778, 456, 902, 532, 24, "#1b2238")  # tło RAM
 text(640, 476, "Wersja Minecraft")
 canvas.create_window(640, 510, window=version)
+ram.config(bg="#1b2238", fg="white", troughcolor=PURPLE, highlightthickness=0,
+           borderwidth=0)
 canvas.create_window(840, 494, window=ram)
 text(24, 540, "Zamknij Minecraft Launcher przed kliknięciem GRAJ.", 10, "#1b2238", anchor="w")
 
