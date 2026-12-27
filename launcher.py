@@ -78,7 +78,6 @@ def create():
 W, H, PURPLE = 960, 560, "#8b6cf0"
 window = tk.Tk()
 window.title("Block Launcher")
-window.resizable(False, False)
 canvas = tk.Canvas(window, width=W, height=H, highlightthickness=0)
 canvas.pack()
 rng = random.Random(3)
@@ -172,8 +171,8 @@ def snow():
     for flake in flakes:
         canvas.move(flake, 0, 2)
         x, y = canvas.coords(flake)[:2]
-        if y > canvas.winfo_height():
-            canvas.move(flake, 0, -y + 100)
+        if y > size[1]:
+            canvas.move(flake, 0, 70 * size[1] / H - y)
     window.after(60, snow)
 
 
@@ -184,19 +183,28 @@ try:
 except Exception:
     messagebox.showwarning("Brak sieci", "Nie pobrano listy wersji. Wpisz wersję ręcznie.")
 
-# Powiększenie całego okna (zmień 1.5, aby było większe lub mniejsze)
-K = min(1.5, window.winfo_screenwidth() * 0.95 / W,
-        window.winfo_screenheight() * 0.85 / H)
-canvas.config(width=W * K, height=H * K)
-canvas.scale("all", 0, 0, K, K)
-for item in canvas.find_all():
-    if canvas.type(item) == "text":
-        family, size, weight = window.tk.splitlist(canvas.itemcget(item, "font"))
-        canvas.itemconfig(item, font=(family, int(int(size) * K), weight))
-    elif canvas.type(item) == "window":
-        widget = window.nametowidget(canvas.itemcget(item, "window"))
-        widget.config(font=("Segoe UI", int(10 * K)))
-ram.config(length=int(110 * K), width=int(14 * K))
+# Dopasowanie do rozmiaru okna
+size = [W, H]
+fonts = {i: window.tk.splitlist(canvas.itemcget(i, "font"))
+         for i in canvas.find_all() if canvas.type(i) == "text"}
+
+
+def resize(event):
+    canvas.scale("all", 0, 0, event.width / size[0], event.height / size[1])
+    size[0], size[1] = event.width, event.height
+    k = min(event.width / W, event.height / H)
+    for item, (family, points, weight) in fonts.items():
+        canvas.itemconfig(item, font=(family, max(6, int(int(points) * k)), weight))
+    for item in canvas.find_all():
+        if canvas.type(item) == "window":
+            widget = window.nametowidget(canvas.itemcget(item, "window"))
+            widget.config(font=("Segoe UI", max(6, int(10 * k))))
+    ram.config(length=int(110 * k), width=int(14 * k))
+
+
+canvas.pack_configure(fill="both", expand=True)
+canvas.bind("<Configure>", resize)
+window.state("zoomed")  # start na całym ekranie
 
 snow()
 window.mainloop()
