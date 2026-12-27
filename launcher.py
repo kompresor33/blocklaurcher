@@ -172,8 +172,8 @@ def snow():
     for flake in flakes:
         canvas.move(flake, 0, 2)
         x, y = canvas.coords(flake)[:2]
-        if y > H:
-            canvas.move(flake, 0, 70 - y)
+        if y > canvas.winfo_height():
+            canvas.move(flake, 0, -y + 100)
     window.after(60, snow)
 
 
@@ -183,6 +183,20 @@ try:
     version.set(manifest["latest"]["release"])
 except Exception:
     messagebox.showwarning("Brak sieci", "Nie pobrano listy wersji. Wpisz wersję ręcznie.")
+
+# Powiększenie całego okna (zmień 1.5, aby było większe lub mniejsze)
+K = min(1.5, window.winfo_screenwidth() * 0.95 / W,
+        window.winfo_screenheight() * 0.85 / H)
+canvas.config(width=W * K, height=H * K)
+canvas.scale("all", 0, 0, K, K)
+for item in canvas.find_all():
+    if canvas.type(item) == "text":
+        family, size, weight = window.tk.splitlist(canvas.itemcget(item, "font"))
+        canvas.itemconfig(item, font=(family, int(int(size) * K), weight))
+    elif canvas.type(item) == "window":
+        widget = window.nametowidget(canvas.itemcget(item, "window"))
+        widget.config(font=("Segoe UI", int(10 * K)))
+ram.config(length=int(110 * K), width=int(14 * K))
 
 snow()
 window.mainloop()
