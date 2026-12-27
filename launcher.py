@@ -15,7 +15,7 @@ import urllib.request
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
 MC_DIR = Path(os.environ.get("APPDATA", str(Path.home()))) / ".minecraft"
 BG, PANEL, TEXT, GREEN = "#1b2330", "#253044", "#eef2f7", "#4c9a3f"
@@ -108,8 +108,40 @@ def switch(event=None):
     show(list(profiles)[index])
 
 
+def panel(title, entry=True, ok="Zapisz", ok_color="#4c9a3f"):
+    """Okienko w środku launchera. Zwraca wpisany tekst, True albo None."""
+    answer = [None]
+    top = tk.Frame(window, bg=BG, highlightthickness=4, highlightbackground="#8b6cf0")
+    top.place(relx=0.5, rely=0.5, relwidth=0.6, anchor="center")
+    header = tk.Frame(top, bg="#121829")
+    header.pack(fill="x")
+    tk.Label(header, text=title, bg="#121829", fg="white", wraplength=520,
+             font=("Segoe UI", 20, "bold")).pack(padx=16, pady=16)
+    field = tk.Entry(top, font=("Segoe UI", 22), bg=PANEL, fg=TEXT,
+                     insertbackground=TEXT, relief="flat", justify="center")
+    if entry:
+        field.pack(fill="x", padx=30, pady=(30, 0), ipady=12)
+
+    def done(accept):
+        if accept:
+            answer[0] = field.get() if entry else True
+        top.destroy()
+
+    buttons = tk.Frame(top, bg=BG)
+    buttons.pack(pady=30)
+    round_button(buttons, ok, ok_color, lambda: done(True), 200).pack(side="left", padx=8)
+    round_button(buttons, "Anuluj", "#2b3656", lambda: done(False), 200).pack(side="left", padx=8)
+    field.bind("<Return>", lambda e: done(True))
+    field.bind("<Escape>", lambda e: done(False))
+    top.wait_visibility()
+    top.grab_set()
+    field.focus_set()
+    window.wait_window(top)
+    return answer[0]
+
+
 def new_profile():
-    name = simpledialog.askstring("Nowy profil", "Nazwa, np. Survival:")
+    name = panel("Nowy profil: podaj nazwę", ok="Utwórz")
     if name and name.strip():
         save()
         key = uuid.uuid4().hex[:8]
@@ -119,7 +151,7 @@ def new_profile():
 
 
 def rename_profile():
-    name = simpledialog.askstring("Zmień nazwę", "Nowa nazwa:")
+    name = panel("Nowa nazwa profilu")
     if name and name.strip():
         profiles[current]["name"] = name.strip()
         save()
@@ -130,7 +162,8 @@ def delete_profile():
     if len(profiles) == 1:
         messagebox.showinfo("Profil", "Musi zostać przynajmniej jeden profil.")
         return
-    if not messagebox.askyesno("Usuń profil", "Usunąć profil? Światy i mody zostaną na dysku."):
+    if not panel("Usunąć profil? Światy i mody zostaną.", entry=False,
+                 ok="Usuń", ok_color="#c0392b"):
         return
     for file in launcher_files():
         data = json.loads(file.read_text(encoding="utf-8"))
