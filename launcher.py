@@ -1,10 +1,12 @@
 """Block Launcher: dodaje instalację do oficjalnego Minecraft Launchera."""
+import hashlib
 import json
 import os
 import random
 import shutil
 import subprocess
 import tkinter as tk
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timezone
@@ -154,6 +156,90 @@ def add_mods():
         messagebox.showinfo("Mody", f"Dodano mody: {len(chosen)}")
 
 
+API = "https://api.modrinth.com/v2"
+
+
+def query(**params):
+    return urllib.parse.urlencode({k: json.dumps(v) if isinstance(v, list) else v
+                                   for k, v in params.items()})
+
+
+def search_mods(phrase, game):
+    facets = [["project_type:mod"], ["categories:fabric"], [f"versions:{game}"]]
+    return get_json(f"{API}/search?{query(query=phrase, facets=facets, limit=20)}")["hits"]
+
+
+def download_mod(project, game, folder, done):
+    """Pobiera mod i mody, których wymaga (np. Fabric API)."""
+    if project in done:
+        return
+    done.add(project)
+    found = get_json(f"{API}/project/{project}/version?"
+                     f"{query(loaders=['fabric'], game_versions=[game])}")
+    if not found:
+        raise ValueError(f"Brak wymaganego moda dla wersji {game}.")
+    file = next((f for f in found[0]["files"] if f["primary"]), found[0]["files"][0])
+    target = folder / Path(file["filename"]).name
+    if not target.exists():
+        request = urllib.request.Request(file["url"], headers={"User-Agent": "BlockLauncher"})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            data = response.read()
+        if hashlib.sha1(data).hexdigest() != file["hashes"]["sha1"]:
+            raise ValueError("Plik pobrał się uszkodzony. Spróbuj ponownie.")
+        target.write_bytes(data)
+    for need in found[0]["dependencies"]:
+        if need["dependency_type"] == "required" and need["project_id"]:
+            download_mod(need["project_id"], game, folder, done)
+
+
+def browse_mods():
+    fabric.set(True)  # mody z tej wyszukiwarki wymagają Fabric
+    game = version.get()
+    top = tk.Toplevel(window)
+    top.title(f"Mody dla Minecraft {game}")
+    top.geometry("640x500")
+    top.grab_set()  # profil nie zmieni się, gdy okno jest otwarte
+    phrase = tk.Entry(top, font=("Segoe UI", 14))
+    phrase.pack(fill="x", padx=10, pady=10)
+    results = tk.Listbox(top, font=("Segoe UI", 12))
+    results.pack(fill="both", expand=True, padx=10)
+    hits = []
+
+    def run(action):
+        top.config(cursor="watch")
+        top.update()
+        try:
+            action()
+        except Exception as error:
+            messagebox.showerror("Błąd", str(error), parent=top)
+        top.config(cursor="")
+
+    def find():
+        hits[:] = search_mods(phrase.get(), game)
+        results.delete(0, "end")
+        for hit in hits:
+            results.insert("end", f"{hit['title']}  (pobrania: {hit['downloads']})")
+        if not hits:
+            results.insert("end", "Brak modów dla tej wersji.")
+
+    def install():
+        chosen = results.curselection()
+        if not chosen or not hits:
+            return
+        done = set()
+        download_mod(hits[chosen[0]]["project_id"], game, mods_folder(), done)
+        save()
+        messagebox.showinfo("Gotowe", f"Zainstalowano (z wymaganymi): {len(done)}", parent=top)
+
+    phrase.bind("<Return>", lambda e: run(find))
+    for caption, command in (("Szukaj", lambda: run(find)),
+                             ("Pobierz zaznaczony", lambda: run(install)),
+                             ("Dodaj z pliku", add_mods)):
+        tk.Button(top, text=caption, command=command, font=("Segoe UI", 11)).pack(
+            side="left", padx=10, pady=10)
+    run(find)  # na start najpopularniejsze mody
+
+
 def create():
     try:
         save()
@@ -246,7 +332,7 @@ for x, caption, tag, action in (
         (380, "Nowy", "new", new_profile),
         (470, "Zmień nazwę", "rename", rename_profile),
         (550, "Usuń", "delete", delete_profile),
-        (640, "Dodaj mod", "add", add_mods),
+        (640, "Dodaj mod", "add", browse_mods),
         (760, "Folder modów", "folder", lambda: os.startfile(mods_folder()))):
     text(x, 28, caption, tags=tag)
     clickable(tag, action)
