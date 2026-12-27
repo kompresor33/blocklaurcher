@@ -13,6 +13,8 @@ import tkinter as tk
 import urllib.parse
 import urllib.request
 import uuid
+import zipfile
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -565,6 +567,109 @@ class Dropdown(tk.Canvas):
             self.close()
 
 
+FPS_MODS = ["sodium", "lithium", "ferrite-core", "immediatelyfast", "entityculling"]
+
+
+def fps_boost():
+    """Instaluje w profilu sprawdzone mody zwiększające wydajność."""
+    fabric.set(True)
+    window.config(cursor="watch")
+    window.update()
+    done, ok, failed = set(), [], []
+    for mod in FPS_MODS:
+        try:
+            download_mod(mod, version.get(), mods_folder(), done)
+            ok.append(mod)
+        except Exception:
+            failed.append(mod)
+    window.config(cursor="")
+    save()
+    message = "Zainstalowano: " + (", ".join(ok) or "nic")
+    if failed:
+        message += "\nNie udało się: " + ", ".join(failed)
+    messagebox.showinfo("FPS Boost", message)
+
+
+def button_png(fill, border):
+    """Obrazek zaokrąglonego przycisku 200x20 w formacie PNG."""
+    rows = b""
+    for y in range(20):
+        rows += b"\x00"
+        for x in range(200):
+            dx, dy = min(x, 199 - x), min(y, 19 - y)
+            if dx + dy < 2:
+                rows += bytes(4)  # przezroczysty róg
+            else:
+                edge = dx == 0 or dy == 0 or dx + dy == 2
+                rows += bytes(border if edge else fill) + b"\xff"
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data)))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 200, 20, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def resource_format(game):
+    jar = MC_DIR / "versions" / game / f"{game}.jar"
+    if not jar.exists():
+        raise ValueError(f"Najpierw uruchom raz wersję {game} (kliknij GRAJ, wejdź do "
+                         "gry i ją zamknij), a potem kliknij Styl menu.")
+    with zipfile.ZipFile(jar) as archive:
+        info = json.loads(archive.read("version.json"))["pack_version"]
+    return info.get("resource_major", info.get("resource"))
+
+
+def menu_style():
+    try:
+        number = resource_format(version.get())
+        pack = game_dir() / "resourcepacks" / "BlockLauncherMenu"
+        assets = pack / "assets" / "minecraft"
+        sprites = assets / "textures" / "gui" / "sprites" / "widget"
+        for folder in (sprites, assets / "texts", assets / "lang"):
+            folder.mkdir(parents=True, exist_ok=True)
+        meta = {"description": "Block Launcher by kompresor33"}
+        if number >= 65:
+            meta.update(min_format=number, max_format=number)
+        else:
+            meta["pack_format"] = number
+        (pack / "pack.mcmeta").write_text(json.dumps({"pack": meta}), encoding="utf-8")
+        scaling = json.dumps({"gui": {"scaling": {
+            "type": "nine_slice", "width": 200, "height": 20, "border": 3}}})
+        for name, fill, border in (
+                ("button", (58, 48, 110), (139, 108, 240)),
+                ("button_highlighted", (139, 108, 240), (255, 255, 255)),
+                ("button_disabled", (40, 42, 56), (80, 84, 100))):
+            (sprites / f"{name}.png").write_bytes(button_png(fill, border))
+            (sprites / f"{name}.png.mcmeta").write_text(scaling, encoding="utf-8")
+        (assets / "texts" / "splashes.txt").write_text(
+            "by kompresor33!\nBlock Launcher!\n", encoding="utf-8")
+        (assets / "lang" / "pl_pl.json").write_text(json.dumps({
+            "menu.game": "Block Launcher", "menu.returnToGame": "Graj dalej",
+            "menu.singleplayer": "Twoje światy", "menu.multiplayer": "Serwery"}),
+            encoding="utf-8")
+        enable_pack(game_dir() / "options.txt", "file/BlockLauncherMenu")
+        messagebox.showinfo("Styl menu", "Gotowe. Uruchom grę ponownie, kliknij GRAJ.")
+    except Exception as error:
+        messagebox.showerror("Styl menu", str(error))
+
+
+def enable_pack(options, pack):
+    lines = (options.read_text(encoding="utf-8").splitlines()
+             if options.exists() else ["lang:pl_pl"])
+    packs = ["vanilla"]
+    for line in lines:
+        if line.startswith("resourcePacks:"):
+            packs = json.loads(line.split(":", 1)[1])
+    if pack not in packs:
+        packs.append(pack)
+    lines = [x for x in lines if not x.startswith("resourcePacks:")]
+    lines.append("resourcePacks:" + json.dumps(packs, separators=(",", ":")))
+    options.parent.mkdir(parents=True, exist_ok=True)
+    options.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def create():
     try:
         save()
@@ -659,6 +764,14 @@ rounded(canvas, 50, 464, 210, 520, 28, "#2b3656", tags="servers")
 text(130, 492, "Serwery", 15, tags="servers")
 clickable("servers", browse_servers)
 
+rounded(canvas, 50, 406, 210, 454, 24, GREEN, tags="fps")
+text(130, 430, "⚡ FPS Boost", 13, tags="fps")
+clickable("fps", fps_boost)
+
+rounded(canvas, 50, 348, 210, 396, 24, PURPLE, tags="style")
+text(130, 372, "Styl menu", 13, tags="style")
+clickable("style", menu_style)
+
 chooser = Dropdown(window, 130)
 tk.Canvas.configure(chooser, bg="#121829")
 chooser.bind("<<ComboboxSelected>>", switch)
@@ -716,7 +829,9 @@ except Exception:
     version.set("1.21.4")
     messagebox.showwarning("Brak sieci", "Nie pobrano listy wersji.")
 
-text(W - 12, H - 12, "by kompresor33", 8, "#1b2238", anchor="e")
+rounded(canvas, 718, 536, 950, 558, 11, "#8b6cf0")  # fioletowa ramka
+rounded(canvas, 720, 538, 948, 556, 9, "#0b0b10")
+text(834, 547, "BLOCKLAUNCHER  by kompresor33", 8, "#b9a6ff")
 
 # Dopasowanie do rozmiaru okna
 size = [W, H]
