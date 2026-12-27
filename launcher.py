@@ -6,9 +6,10 @@ import shutil
 import subprocess
 import tkinter as tk
 import urllib.request
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 MC_DIR = Path(os.environ.get("APPDATA", str(Path.home()))) / ".minecraft"
 BG, PANEL, TEXT, GREEN = "#1b2330", "#253044", "#eef2f7", "#4c9a3f"
@@ -34,10 +35,14 @@ def install_fabric(version):
     return profile["id"]
 
 
-def add_profile(version_id, ram):
+def launcher_files():
     files = [MC_DIR / name for name in
              ("launcher_profiles.json", "launcher_profiles_microsoft_store.json")]
-    files = [f for f in files if f.exists()]
+    return [f for f in files if f.exists()]
+
+
+def add_profile(key, name, version_id, ram, game_dir):
+    files = launcher_files()
     if not files:
         raise FileNotFoundError(
             "Uruchom raz oficjalny Minecraft Launcher, zaloguj się i zamknij go.")
@@ -45,8 +50,8 @@ def add_profile(version_id, ram):
     for file in files:
         data = json.loads(file.read_text(encoding="utf-8"))
         shutil.copy(file, str(file) + ".bak")  # kopia zapasowa
-        data.setdefault("profiles", {})["block-launcher"] = {
-            "name": "Block Launcher", "type": "custom", "icon": "Grass",
+        data.setdefault("profiles", {})["block-" + key] = {
+            "name": name, "gameDir": str(game_dir), "type": "custom", "icon": "Grass",
             "lastVersionId": version_id, "created": now, "lastUsed": now,
             "javaArgs": f"-Xmx{ram}G",
         }
@@ -62,14 +67,107 @@ def open_minecraft_launcher():
                           r"shell:AppsFolder\Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft"])
 
 
+STORE = MC_DIR / "block_launcher.json"
+try:
+    profiles = json.loads(STORE.read_text(encoding="utf-8"))
+except (OSError, ValueError):
+    profiles = {}
+current = next(iter(profiles), None)
+
+
+def game_dir():
+    return MC_DIR / "block_profiles" / current
+
+
+def save():
+    profiles[current].update(version=version.get(), fabric=fabric.get(), ram=ram.get())
+    MC_DIR.mkdir(parents=True, exist_ok=True)
+    STORE.write_text(json.dumps(profiles), encoding="utf-8")
+
+
+def show(key):
+    global current
+    current = key
+    data = profiles[key]
+    version.set(data["version"])
+    fabric.set(data["fabric"])
+    ram.set(data["ram"])
+    chooser["values"] = [x["name"] for x in profiles.values()]
+    chooser.current(list(profiles).index(key))
+
+
+def switch(event=None):
+    index = chooser.current()
+    save()
+    show(list(profiles)[index])
+
+
+def new_profile():
+    name = simpledialog.askstring("Nowy profil", "Nazwa, np. Survival:")
+    if name and name.strip():
+        save()
+        key = uuid.uuid4().hex[:8]
+        profiles[key] = dict(profiles[current], name=name.strip())
+        show(key)
+        save()
+
+
+def rename_profile():
+    name = simpledialog.askstring("Zmień nazwę", "Nowa nazwa:")
+    if name and name.strip():
+        profiles[current]["name"] = name.strip()
+        save()
+        show(current)
+
+
+def delete_profile():
+    if len(profiles) == 1:
+        messagebox.showinfo("Profil", "Musi zostać przynajmniej jeden profil.")
+        return
+    if not messagebox.askyesno("Usuń profil", "Usunąć profil? Światy i mody zostaną na dysku."):
+        return
+    for file in launcher_files():
+        data = json.loads(file.read_text(encoding="utf-8"))
+        data.get("profiles", {}).pop("block-" + current, None)
+        file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    del profiles[current]
+    show(next(iter(profiles)))
+    save()
+
+
+def mods_folder():
+    folder = game_dir() / "mods"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def add_mods():
+    if not fabric.get():
+        messagebox.showinfo("Mody", "Najpierw zaznacz Fabric dla tego profilu.")
+        return
+    chosen = filedialog.askopenfilenames(title="Wybierz mody",
+                                         filetypes=[("Mody", "*.jar")])
+    for path in chosen:
+        shutil.copy(path, mods_folder())
+    if chosen:
+        save()
+        messagebox.showinfo("Mody", f"Dodano mody: {len(chosen)}")
+
+
 def create():
     try:
+        save()
         version_id = version.get()
         if fabric.get():
             version_id = install_fabric(version_id)
-        add_profile(version_id, ram.get())
-        messagebox.showinfo("Gotowe", "Dodano instalację „Block Launcher”.\n"
-                            "W Minecraft Launcher wybierz ją obok przycisku Graj.")
+        folder = game_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        options = folder / "options.txt"
+        if not options.exists():
+            options.write_text("lang:pl_pl\n", encoding="utf-8")  # gra po polsku
+        name = profiles[current]["name"]
+        add_profile(current, name, version_id, ram.get(), folder)
+        messagebox.showinfo("Gotowe", f"W Minecraft Launcher wybierz „{name}” obok Graj.")
         open_minecraft_launcher()
     except Exception as error:
         messagebox.showerror("Błąd", str(error))
@@ -141,15 +239,18 @@ ram = tk.Scale(window, from_=2, to=16, orient="horizontal", label="RAM (GB)")
 ram.set(4)
 
 
-def settings():
-    mods = MC_DIR / "mods"
-    mods.mkdir(parents=True, exist_ok=True)
-    os.startfile(mods)
-
-
-text(720, 28, "Folder modów", tags="mods")
-clickable("mods", settings)
-canvas.create_window(860, 28, window=tk.Checkbutton(window, text="Fabric", variable=fabric))
+chooser = ttk.Combobox(window, width=12, state="readonly")
+chooser.bind("<<ComboboxSelected>>", switch)
+canvas.create_window(270, 28, window=chooser)
+for x, caption, tag, action in (
+        (380, "Nowy", "new", new_profile),
+        (470, "Zmień nazwę", "rename", rename_profile),
+        (550, "Usuń", "delete", delete_profile),
+        (640, "Dodaj mod", "add", add_mods),
+        (760, "Folder modów", "folder", lambda: os.startfile(mods_folder()))):
+    text(x, 28, caption, tags=tag)
+    clickable(tag, action)
+canvas.create_window(880, 28, window=tk.Checkbutton(window, text="Fabric", variable=fabric))
 
 # Przycisk GRAJ, wersja i RAM
 box(250, 454, 550, 534, PURPLE, tags="play")
@@ -205,6 +306,12 @@ def resize(event):
 canvas.pack_configure(fill="both", expand=True)
 canvas.bind("<Configure>", resize)
 window.state("zoomed")  # start na całym ekranie
+
+if not profiles:
+    current = "main"
+    profiles[current] = {"name": "Block Launcher", "version": version.get(),
+                         "fabric": False, "ram": 4}
+show(current)
 
 snow()
 window.mainloop()
