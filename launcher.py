@@ -195,14 +195,25 @@ def download_mod(project, game, folder, done):
 def browse_mods():
     fabric.set(True)  # mody z tej wyszukiwarki wymagają Fabric
     game = version.get()
-    top = tk.Toplevel(window)
-    top.title(f"Mody dla Minecraft {game}")
-    top.geometry("640x500")
-    top.grab_set()  # profil nie zmieni się, gdy okno jest otwarte
-    phrase = tk.Entry(top, font=("Segoe UI", 14))
-    phrase.pack(fill="x", padx=10, pady=10)
-    results = tk.Listbox(top, font=("Segoe UI", 12))
-    results.pack(fill="both", expand=True, padx=10)
+    top = tk.Frame(window, bg=BG, highlightthickness=4, highlightbackground="#8b6cf0")
+    top.place(relx=0.5, rely=0.5, relwidth=0.72, relheight=0.82, anchor="center")
+    top.grab_set()  # profil nie zmieni się, gdy panel jest otwarty
+    header = tk.Frame(top, bg="#121829")
+    header.pack(fill="x")
+    tk.Label(header, text=f"Mody dla Minecraft {game}", bg="#121829", fg="white",
+             font=("Segoe UI", 18, "bold")).pack(side="left", padx=14, pady=10)
+    tk.Button(header, text="✕ Zamknij", command=top.destroy, bg="#c0392b", fg="white",
+              relief="flat", font=("Segoe UI", 12, "bold")).pack(side="right", padx=14)
+    phrase = tk.Entry(top, font=("Segoe UI", 15), bg=PANEL, fg=TEXT,
+                      insertbackground=TEXT, relief="flat")
+    phrase.pack(fill="x", padx=14, pady=12, ipady=6)
+    phrase.focus_set()
+    buttons = tk.Frame(top, bg=BG)
+    buttons.pack(side="bottom", fill="x")
+    results = tk.Listbox(top, font=("Segoe UI", 13), bg=PANEL, fg=TEXT, relief="flat",
+                         highlightthickness=0, activestyle="none",
+                         selectbackground="#8b6cf0", selectforeground="white")
+    results.pack(fill="both", expand=True, padx=14)
     hits = []
 
     def run(action):
@@ -211,8 +222,9 @@ def browse_mods():
         try:
             action()
         except Exception as error:
-            messagebox.showerror("Błąd", str(error), parent=top)
-        top.config(cursor="")
+            messagebox.showerror("Błąd", str(error))
+        if top.winfo_exists():
+            top.config(cursor="")
 
     def find():
         hits[:] = search_mods(phrase.get(), game)
@@ -229,14 +241,17 @@ def browse_mods():
         done = set()
         download_mod(hits[chosen[0]]["project_id"], game, mods_folder(), done)
         save()
-        messagebox.showinfo("Gotowe", f"Zainstalowano (z wymaganymi): {len(done)}", parent=top)
+        messagebox.showinfo("Gotowe", f"Zainstalowano (z wymaganymi): {len(done)}")
 
     phrase.bind("<Return>", lambda e: run(find))
-    for caption, command in (("Szukaj", lambda: run(find)),
-                             ("Pobierz zaznaczony", lambda: run(install)),
-                             ("Dodaj z pliku", add_mods)):
-        tk.Button(top, text=caption, command=command, font=("Segoe UI", 11)).pack(
-            side="left", padx=10, pady=10)
+    for caption, color, command in (
+            ("Szukaj", "#2f7fd1", lambda: run(find)),
+            ("Pobierz zaznaczony", GREEN, lambda: run(install)),
+            ("Dodaj z pliku", "#8b6cf0", add_mods)):
+        tk.Button(buttons, text=caption, command=command, bg=color, fg="white",
+                  activebackground=color, activeforeground="white", relief="flat",
+                  font=("Segoe UI", 13, "bold"), padx=14, pady=6).pack(
+            side="left", padx=(14, 0), pady=12)
     run(find)  # na start najpopularniejsze mody
 
 
