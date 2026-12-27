@@ -9,7 +9,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pyinstaller
-      - run: pyinstaller --onefile --windowed --name BlockLauncher launcher.py
+      - run:       - run: pyinstaller --onefile --windowed --icon icon.ico --name BlockLauncher launcher.py --windowed --name BlockLauncher launcher.py
       - uses: actions/upload-artifact@v4
         with:
           name: BlockLauncher
