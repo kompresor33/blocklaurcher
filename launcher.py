@@ -580,6 +580,8 @@ try:
 except Exception:
     messagebox.showwarning("Brak sieci", "Nie pobrano listy wersji. Wpisz wersję ręcznie.")
 
+text(W - 12, H - 12, "by kompresor33", 8, "#1b2238", anchor="e")
+
 # Dopasowanie do rozmiaru okna
 size = [W, H]
 fonts = {i: window.tk.splitlist(canvas.itemcget(i, "font"))
