@@ -459,6 +459,10 @@ def create():
 W, H, PURPLE = 960, 560, "#8b6cf0"
 window = tk.Tk()
 window.title("Block Launcher")
+icon = tk.PhotoImage(width=16, height=16)  # ikona okna: trawa ze śniegiem
+for color, top, bottom in (("#f4f8ff", 0, 5), ("#4c9a3f", 5, 7), ("#79553a", 7, 16)):
+    icon.put(color, to=(0, top, 16, bottom))
+window.iconphoto(True, icon)
 canvas = tk.Canvas(window, width=W, height=H, highlightthickness=0)
 canvas.pack()
 rng = random.Random(3)
