@@ -1,6 +1,7 @@
 """Block Launcher: dodaje instalację do oficjalnego Minecraft Launchera."""
 import json
 import os
+import random
 import shutil
 import subprocess
 import tkinter as tk
@@ -74,33 +75,107 @@ def create():
         messagebox.showerror("Błąd", str(error))
 
 
+W, H, PURPLE = 960, 560, "#8b6cf0"
 window = tk.Tk()
 window.title("Block Launcher")
-window.configure(bg=BG, padx=32, pady=20)
 window.resizable(False, False)
+canvas = tk.Canvas(window, width=W, height=H, highlightthickness=0)
+canvas.pack()
+rng = random.Random(3)
 
 
-def label(text, size=10):
-    tk.Label(window, text=text, bg=BG, fg=TEXT,
-             font=("Segoe UI", size)).pack(anchor="w", pady=(8, 2))
+def box(x1, y1, x2, y2, color, **extra):
+    return canvas.create_rectangle(x1, y1, x2, y2, fill=color, width=0, **extra)
 
 
-label("Block Launcher", 22)
-label("Zamknij Minecraft Launcher przed kliknięciem przycisku.")
-label("Wersja gry")
-version = ttk.Combobox(window, width=40)
-version.pack(fill="x")
+def text(x, y, value, size=11, color="white", **extra):
+    return canvas.create_text(x, y, text=value, fill=color,
+                              font=("Segoe UI", size, "bold"), **extra)
+
+
+def clickable(tag, action):
+    canvas.tag_bind(tag, "<Button-1>", lambda e: action())
+    canvas.tag_bind(tag, "<Enter>", lambda e: canvas.config(cursor="hand2"))
+    canvas.tag_bind(tag, "<Leave>", lambda e: canvas.config(cursor=""))
+
+
+# Tło: niebo, zorza, góry ze śniegiem, choinki
+for y in range(0, H, 8):
+    t = y / H
+    box(0, y, W, y + 8, f"#{int(18+40*t):02x}{int(24+60*t):02x}{int(52+80*t):02x}")
+for x in range(0, W, 12):
+    top = 90 + int(50 * abs((x % 320) / 160 - 1)) + rng.randrange(0, 24, 8)
+    for i, color in enumerate(("#3fd9b0", "#3aa6a8", "#4c6f9e")):
+        box(x, top + i * 24, x + 12, top + i * 24 + 24, color, stipple="gray50")
+for x in range(0, W, 8):
+    ground = 390 + int(30 * abs((x % 480) / 240 - 1)) // 8 * 8
+    box(x, ground, x + 8, H, "#dbe8fb")
+for x in range(20, W, 62):
+    if 340 < x < 620:
+        continue
+    base = 390 + rng.randrange(0, 40, 8)
+    box(x - 4, base, x + 4, base + 16, "#4a3326")
+    for level in range(6):
+        half, y = 30 - level * 4, base - level * 14
+        box(x - half, y - 14, x + half, y, "#1f4d4a")
+        box(x - half, y - 14, x + half, y - 10, "#cfe3f5")
+
+# Bałwan (grafika z kwadratów)
+for x1, y1, x2, y2 in ((440, 340, 520, 410), (452, 288, 508, 340), (460, 248, 500, 288)):
+    box(x1, y1, x2, y2, "#f4f8ff")
+box(456, 240, 504, 250, "#222")
+box(466, 216, 494, 240, "#222")
+box(468, 260, 474, 266, "#222")
+box(486, 260, 492, 266, "#222")
+box(478, 270, 498, 276, "#f08a2c")
+box(452, 286, 508, 298, "#c0392b")
+
+# Górny pasek i lampki
+box(0, 0, W, 56, "#121829")
+text(24, 28, "Block Launcher", 15, anchor="w")
+for i in range(0, W, 28):
+    box(i + 10, 60, i + 18, 70, ("#ff5d5d", "#ffd35d", "#5dff9b", "#5db8ff")[i // 28 % 4])
+
+version = ttk.Combobox(window, width=16)
 fabric = tk.BooleanVar(value=False)
-tk.Checkbutton(window, text="Użyj Fabric (mody)", variable=fabric, bg=BG, fg=TEXT,
-               selectcolor=PANEL, activebackground=BG,
-               activeforeground=TEXT).pack(anchor="w", pady=6)
-label("Pamięć RAM (GB)")
-ram = tk.Scale(window, from_=2, to=16, orient="horizontal", bg=BG, fg=TEXT,
-               troughcolor=PANEL, highlightthickness=0)
+ram = tk.Scale(window, from_=2, to=16, orient="horizontal", label="RAM (GB)")
 ram.set(4)
-ram.pack(fill="x")
-tk.Button(window, text="Dodaj i otwórz Minecraft", command=create, bg=GREEN, fg=TEXT,
-          relief="flat", font=("Segoe UI", 14, "bold"), pady=8).pack(fill="x", pady=(16, 0))
+
+
+def settings():
+    mods = MC_DIR / "mods"
+    mods.mkdir(parents=True, exist_ok=True)
+    os.startfile(mods)
+
+
+text(720, 28, "Folder modów", tags="mods")
+clickable("mods", settings)
+canvas.create_window(860, 28, window=tk.Checkbutton(window, text="Fabric", variable=fabric))
+
+# Przycisk GRAJ, wersja i RAM
+box(250, 454, 550, 534, PURPLE, tags="play")
+for x in range(250, 550, 20):
+    box(x, 450, x + 20, 460 + rng.choice((0, 4, 8)), "white", tags="play")
+text(400, 496, "GRAJ", 28, tags="play")
+clickable("play", create)
+box(550, 454, 730, 534, "#1b2238")
+text(640, 476, "Wersja Minecraft")
+canvas.create_window(640, 510, window=version)
+canvas.create_window(840, 494, window=ram)
+text(24, 540, "Zamknij Minecraft Launcher przed kliknięciem GRAJ.", 10, "#1b2238", anchor="w")
+
+flakes = [box(x, y, x + 3, y + 3, "white") for x, y in
+          ((rng.randrange(W), rng.randrange(70, H)) for _ in range(90))]
+
+
+def snow():
+    for flake in flakes:
+        canvas.move(flake, 0, 2)
+        x, y = canvas.coords(flake)[:2]
+        if y > H:
+            canvas.move(flake, 0, 70 - y)
+    window.after(60, snow)
+
 
 try:
     manifest = get_json("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")
@@ -109,4 +184,5 @@ try:
 except Exception:
     messagebox.showwarning("Brak sieci", "Nie pobrano listy wersji. Wpisz wersję ręcznie.")
 
+snow()
 window.mainloop()
