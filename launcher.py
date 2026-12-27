@@ -437,6 +437,101 @@ def browse_servers():
     refresh()
 
 
+class Dropdown(tk.Canvas):
+    """Zaokrąglona lista, która wysuwa się z animacją."""
+
+    def __init__(self, parent, width, up=False):
+        super().__init__(parent, highlightthickness=0, cursor="hand2")
+        self.base, self.up, self.k = width, up, 1.0
+        self.items, self.value, self.popup = [], "", None
+        self.bind("<Button-1>", lambda e: self.close() if self.popup else self.open())
+        parent.bind("<Button-1>", self.outside, add="+")
+        parent.bind("<Escape>", lambda e: self.close(), add="+")
+        self.draw()
+
+    def draw(self):
+        w, h = int(self.base * self.k), int(34 * self.k)
+        tk.Canvas.config(self, width=w, height=h)
+        self.delete("all")
+        rounded(self, 0, 0, w, h, int(14 * self.k), "#8b6cf0")
+        font = ("Segoe UI", max(6, int(11 * self.k)), "bold")
+        shown = self.value if len(self.value) <= 13 else self.value[:12] + "…"
+        self.create_text(12 * self.k, h / 2, text=shown, fill="white",
+                         font=font, anchor="w")
+        self.create_text(w - 14 * self.k, h / 2, text="▲" if self.popup else "▼",
+                         fill="white", font=font)
+
+    def config(self, font=None, **options):
+        if font:  # skalowanie razem z oknem
+            self.k = font[1] / 10
+            self.close()
+            self.draw()
+
+    def __setitem__(self, key, values):
+        self.items = list(values)
+
+    def get(self):
+        return self.value
+
+    def set(self, value):
+        self.value = value
+        self.draw()
+
+    def current(self, index=None):
+        if index is None:
+            return self.items.index(self.value)
+        self.set(self.items[index])
+
+    def open(self):
+        if not self.items:
+            return
+        root = self.winfo_toplevel()
+        x = self.winfo_rootx() - root.winfo_rootx()
+        y = self.winfo_rooty() - root.winfo_rooty()
+        width, rows = self.winfo_width(), min(8, len(self.items))
+        self.popup = tk.Frame(root, bg="#8b6cf0")
+        choices = tk.Listbox(self.popup, bg="#1b2238", fg="white", relief="flat",
+                             highlightthickness=0, activestyle="none", height=rows,
+                             selectbackground="#8b6cf0",
+                             font=("Segoe UI", max(6, int(11 * self.k))))
+        choices.insert("end", *self.items)
+        choices.place(x=2, y=2, width=width - 4, height=choices.winfo_reqheight())
+        full = choices.winfo_reqheight() + 4
+        if self.value in self.items:
+            index = self.items.index(self.value)
+            choices.selection_set(index)
+            choices.see(index)
+        choices.bind("<ButtonRelease-1>", lambda e: self.pick(choices.nearest(e.y)))
+        self.draw()
+        self.slide(self.popup, x, y, width, full, 1)
+
+    def slide(self, popup, x, y, width, full, step):
+        if popup is not self.popup:
+            return
+        height = max(1, int(full * (1 - (1 - step / 12) ** 3)))  # zwalnia pod koniec
+        top = y - height if self.up else y + self.winfo_height()
+        popup.place(x=x, y=top, width=width, height=height)
+        popup.lift()
+        if step < 12:
+            self.after(14, self.slide, popup, x, y, width, full, step + 1)
+
+    def pick(self, index):
+        self.value = self.items[index]
+        self.close()
+        self.event_generate("<<ComboboxSelected>>")
+
+    def close(self):
+        if self.popup:
+            self.popup.destroy()
+            self.popup = None
+            self.draw()
+
+    def outside(self, event):
+        if self.popup and event.widget is not self \
+                and not str(event.widget).startswith(str(self.popup)):
+            self.close()
+
+
 def create():
     try:
         save()
@@ -520,7 +615,8 @@ text(24, 28, "Block Launcher", 15, anchor="w")
 for i in range(0, W, 28):
     box(i + 10, 60, i + 18, 70, ("#ff5d5d", "#ffd35d", "#5dff9b", "#5db8ff")[i // 28 % 4])
 
-version = ttk.Combobox(window, width=16)
+version = Dropdown(window, 140, up=True)
+tk.Canvas.configure(version, bg="#1b2238")
 fabric = tk.BooleanVar(value=False)
 ram = tk.Scale(window, from_=2, to=16, orient="horizontal", label="RAM (GB)")
 ram.set(4)
@@ -530,7 +626,8 @@ rounded(canvas, 50, 464, 210, 520, 28, "#2b3656", tags="servers")
 text(130, 492, "Serwery", 15, tags="servers")
 clickable("servers", browse_servers)
 
-chooser = ttk.Combobox(window, width=12, state="readonly")
+chooser = Dropdown(window, 130)
+tk.Canvas.configure(chooser, bg="#121829")
 chooser.bind("<<ComboboxSelected>>", switch)
 canvas.create_window(270, 28, window=chooser)
 for x, caption, tag, action in (
@@ -582,7 +679,9 @@ try:
     version["values"] = [v["id"] for v in manifest["versions"] if v["type"] == "release"]
     version.set(manifest["latest"]["release"])
 except Exception:
-    messagebox.showwarning("Brak sieci", "Nie pobrano listy wersji. Wpisz wersję ręcznie.")
+    version["values"] = ["1.21.4"]
+    version.set("1.21.4")
+    messagebox.showwarning("Brak sieci", "Nie pobrano listy wersji.")
 
 text(W - 12, H - 12, "by kompresor33", 8, "#1b2238", anchor="e")
 
