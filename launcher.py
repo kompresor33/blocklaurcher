@@ -4,7 +4,11 @@ import json
 import os
 import random
 import shutil
+import socket
+import struct
 import subprocess
+import threading
+import time
 import tkinter as tk
 import urllib.parse
 import urllib.request
@@ -272,6 +276,167 @@ def round_button(parent, caption, color, command, width):
     return button
 
 
+SERVERS = ["hypixel.net", "anarchia.gg", "minestar.gg", "mcpvp.club",
+           "minemen.club", "craftcube.pl", "craftmc.pl"]
+SERVER_FILE = MC_DIR / "block_servers.json"
+
+
+def varint(number):
+    number &= 0xFFFFFFFF
+    out = b""
+    while number > 0x7F:
+        out += bytes([number & 0x7F | 0x80])
+        number >>= 7
+    return out + bytes([number])
+
+
+def read_varint(stream):
+    result = 0
+    for shift in range(0, 35, 7):
+        byte = stream.read(1)[0]
+        result |= (byte & 0x7F) << shift
+        if not byte & 0x80:
+            return result
+    raise ValueError("Zła odpowiedź serwera")
+
+
+def ping(address):
+    """Zwraca (graczy online, ping w ms) albo None."""
+    host, _, port = address.partition(":")
+    try:
+        port = int(port or 25565)
+        start = time.monotonic()
+        with socket.create_connection((host, port), timeout=4) as sock:
+            delay = int((time.monotonic() - start) * 1000)
+            hello = (b"\x00" + varint(-1) + varint(len(host.encode())) + host.encode()
+                     + struct.pack(">H", port) + b"\x01")
+            sock.sendall(varint(len(hello)) + hello + b"\x01\x00")
+            with sock.makefile("rb") as stream:
+                read_varint(stream)
+                read_varint(stream)
+                data = json.loads(stream.read(read_varint(stream)))
+        return data["players"]["online"], delay
+    except (OSError, ValueError, KeyError, IndexError):
+        return None
+
+
+def nbt_string(value):
+    raw = value.encode("utf-8")
+    return struct.pack(">H", len(raw)) + raw
+
+
+def add_server(folder, address):
+    """Dopisuje serwer do listy w grze (servers.dat), nie kasując innych."""
+    file = folder / "servers.dat"
+    head = b"\x09" + nbt_string("servers")
+    entry = (b"\x08" + nbt_string("name") + nbt_string(address)
+             + b"\x08" + nbt_string("ip") + nbt_string(address) + b"\x00")
+    folder.mkdir(parents=True, exist_ok=True)
+    if not file.exists():
+        file.write_bytes(b"\x0a\x00\x00" + head + b"\x0a" + struct.pack(">i", 1)
+                         + entry + b"\x00")
+        return
+    data = file.read_bytes()
+    if nbt_string("ip") + nbt_string(address) in data:
+        return
+    at = data.index(head) + len(head)
+    count = struct.unpack(">i", data[at + 1:at + 5])[0]
+    shutil.copy(file, str(file) + ".bak")
+    file.write_bytes(data[:at] + b"\x0a" + struct.pack(">i", count + 1) + entry
+                     + data[at + 5:])
+
+
+def browse_servers():
+    top = tk.Frame(window, bg="#14141c", highlightthickness=2,
+                   highlightbackground="#8b6cf0")
+    top.place(relx=0.5, rely=0.5, relwidth=0.82, relheight=0.92, anchor="center")
+    top.grab_set()
+    try:
+        own = json.loads(SERVER_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        own = []
+    results, state = {}, {"own": False}
+    bar = tk.Frame(top, bg="#14141c")
+    bar.pack(fill="x", padx=16, pady=10)
+    tk.Label(bar, text="Serwery", bg="#14141c", fg="white",
+             font=("Segoe UI", 22, "bold")).pack(side="left")
+    round_button(bar, "✕ Zamknij", "#c0392b", top.destroy, 130).pack(side="right")
+    tabs = tk.Frame(top, bg="#14141c")
+    tabs.pack(fill="x", padx=16)
+    rows = tk.Frame(top, bg="#14141c")
+
+    def join(address):
+        try:
+            save()
+            add_server(game_dir(), address)
+        except Exception as error:
+            messagebox.showerror("Błąd", str(error))
+            return
+        top.destroy()
+        create()
+
+    def draw():
+        for child in rows.winfo_children():
+            child.destroy()
+        names = own if state["own"] else SERVERS
+        names = sorted(names, key=lambda n: -(results.get(n) or (0, 0))[0])
+        if not names:
+            tk.Label(rows, text="Wpisz adres poniżej i dodaj swój serwer.",
+                     bg="#14141c", fg=TEXT, font=("Segoe UI", 13)).pack(pady=20)
+        for place, name in enumerate(names[:7], 1):
+            row = tk.Frame(rows, bg="#20202c")
+            row.pack(fill="x", pady=3)
+            color = {1: "#c9a6ff", 2: "#8fc7ff", 3: "#8fe0b0"}.get(place, "#9aa8bd")
+            tk.Label(row, text=f"#{place}", width=4, bg="#20202c", fg=color,
+                     font=("Segoe UI", 18, "bold")).pack(side="left")
+            tk.Label(row, text=name, bg="#20202c", fg="white",
+                     font=("Segoe UI", 14, "bold")).pack(side="left")
+            round_button(row, "Dołącz", "#8b6cf0", lambda n=name: join(n), 110).pack(
+                side="right", padx=10, pady=4)
+            found = results.get(name, "wait")
+            info = ("sprawdzam…" if found == "wait" else "brak odpowiedzi" if not found
+                    else f"{found[0]} online, {found[1]} ms")
+            tk.Label(row, text=info, bg="#20202c", fg="#9aa8bd",
+                     font=("Segoe UI", 12)).pack(side="right", padx=10)
+
+    def check(names):
+        for name in names:
+            threading.Thread(target=lambda n=name: results.update({n: ping(n)}),
+                             daemon=True).start()
+
+    def refresh(seen=-1):
+        if top.winfo_exists():
+            if len(results) != seen:
+                draw()
+            top.after(500, refresh, len(results))
+
+    def tab(show_own):
+        state["own"] = show_own
+        draw()
+
+    def add_own():
+        address = entry.get().strip().lower()
+        if address and address not in own:
+            own.insert(0, address)
+            MC_DIR.mkdir(parents=True, exist_ok=True)
+            SERVER_FILE.write_text(json.dumps(own), encoding="utf-8")
+            check([address])
+        tab(True)
+
+    round_button(tabs, "Topka serwerów", "#2b3656", lambda: tab(False), 170).pack(side="left")
+    round_button(tabs, "Twoje serwery", "#2b3656", lambda: tab(True), 170).pack(
+        side="left", padx=8)
+    bottom = tk.Frame(top, bg="#14141c")
+    bottom.pack(side="bottom", fill="x", padx=16, pady=10)
+    entry = tk.Entry(bottom, font=("Segoe UI", 13), bg="#20202c", fg="white",
+                     insertbackground="white", relief="flat")
+    entry.pack(side="left", fill="x", expand=True, ipady=7)
+    round_button(bottom, "Dodaj serwer", GREEN, add_own, 160).pack(side="left", padx=(10, 0))
+    rows.pack(fill="both", expand=True, padx=16, pady=8)
+    check(SERVERS + own)
+    refresh()
+
+
 def create():
     try:
         save()
@@ -356,6 +521,10 @@ fabric = tk.BooleanVar(value=False)
 ram = tk.Scale(window, from_=2, to=16, orient="horizontal", label="RAM (GB)")
 ram.set(4)
 
+
+rounded(canvas, 50, 464, 210, 520, 28, "#2b3656", tags="servers")
+text(130, 492, "Serwery", 15, tags="servers")
+clickable("servers", browse_servers)
 
 chooser = ttk.Combobox(window, width=12, state="readonly")
 chooser.bind("<<ComboboxSelected>>", switch)
