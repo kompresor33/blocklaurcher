@@ -710,8 +710,11 @@ def text(x, y, value, size=11, color="white", **extra):
                               font=("Segoe UI", size, "bold"), **extra)
 
 
+editing = [False]  # tryb przesuwania elementów
+
+
 def clickable(tag, action):
-    canvas.tag_bind(tag, "<Button-1>", lambda e: action())
+    canvas.tag_bind(tag, "<Button-1>", lambda e: None if editing[0] and tag != "layout" else action())
     canvas.tag_bind(tag, "<Enter>", lambda e: canvas.config(cursor="hand2"))
     canvas.tag_bind(tag, "<Leave>", lambda e: canvas.config(cursor=""))
 
@@ -832,6 +835,81 @@ except Exception:
 rounded(canvas, 718, 536, 950, 558, 11, "#8b6cf0")  # fioletowa ramka
 rounded(canvas, 720, 538, 948, 556, 9, "#0b0b10")
 text(834, 547, "BLOCKLAUNCHER  by kompresor33", 8, "#b9a6ff")
+
+# Własny układ: przeciąganie elementów
+LAYOUT_FILE = MC_DIR / "block_layout.json"
+BUTTONS = ("polygon", "text", "window")
+GROUPS = {  # nazwa: (obszar na ekranie, typy elementów)
+    "style": ((48, 346, 212, 398), BUTTONS), "fps": ((48, 404, 212, 456), BUTTONS),
+    "servers": ((48, 462, 212, 522), BUTTONS), "play": ((248, 448, 546, 536), BUTTONS),
+    "version": ((550, 448, 732, 536), BUTTONS), "ram": ((776, 454, 904, 534), BUTTONS),
+    "badge": ((716, 534, 952, 560), BUTTONS), "snowman": ((430, 214, 530, 412), ("rectangle",)),
+}
+for name, ((x1, y1, x2, y2), kinds) in GROUPS.items():
+    for item in canvas.find_all():
+        points = canvas.coords(item)
+        if (item not in flakes and canvas.type(item) in kinds
+                and x1 <= min(points[0::2]) and max(points[0::2]) <= x2
+                and y1 <= min(points[1::2]) and max(points[1::2]) <= y2):
+            canvas.addtag_withtag("move-" + name, item)
+try:
+    offsets = json.loads(LAYOUT_FILE.read_text(encoding="utf-8"))
+except (OSError, ValueError):
+    offsets = {}
+for name, (dx, dy) in offsets.items():
+    canvas.move("move-" + name, dx, dy)
+drag = {}
+
+
+def start_drag(event):
+    drag.clear()
+    if not editing[0]:
+        return
+    for item in reversed(canvas.find_overlapping(event.x, event.y, event.x, event.y)):
+        for tag in canvas.gettags(item):
+            if tag.startswith("move-"):
+                drag.update(name=tag[5:], x=event.x, y=event.y)
+                return
+
+
+def do_drag(event):
+    if not drag:
+        return
+    dx, dy = event.x - drag["x"], event.y - drag["y"]
+    canvas.move("move-" + drag["name"], dx, dy)
+    old = offsets.get(drag["name"], (0, 0))
+    offsets[drag["name"]] = (old[0] + dx * W / size[0], old[1] + dy * H / size[1])
+    drag.update(x=event.x, y=event.y)
+
+
+def save_layout():
+    MC_DIR.mkdir(parents=True, exist_ok=True)
+    LAYOUT_FILE.write_text(json.dumps(offsets), encoding="utf-8")
+
+
+def toggle_layout():
+    editing[0] = not editing[0]
+    canvas.itemconfig(layout_text, text="Zapisz układ" if editing[0] else "Układ")
+    canvas.itemconfig("reset", state="normal" if editing[0] else "hidden")
+    if not editing[0]:
+        save_layout()
+
+
+def reset_layout():
+    for name, (dx, dy) in offsets.items():
+        canvas.move("move-" + name, -dx * size[0] / W, -dy * size[1] / H)
+    offsets.clear()
+    save_layout()
+
+
+canvas.bind("<ButtonPress-1>", start_drag, add="+")
+canvas.bind("<B1-Motion>", do_drag)
+rounded(canvas, 50, 290, 210, 338, 24, "#2b3656", tags="layout")
+layout_text = text(130, 314, "Układ", 13, tags="layout")
+clickable("layout", toggle_layout)
+rounded(canvas, 50, 236, 210, 280, 22, "#c0392b", tags="reset", state="hidden")
+text(130, 258, "Reset", 13, tags="reset", state="hidden")
+canvas.tag_bind("reset", "<Button-1>", lambda e: reset_layout())
 
 # Dopasowanie do rozmiaru okna
 size = [W, H]
